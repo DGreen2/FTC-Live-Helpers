@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FTC Live – Display Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #14171c; --bar: #1d2229; --panel: #232a33; --border: #323b47;
+    --text: #e6e9ee; --muted: #8b95a3; --green: #30a46c; --accent: #7c8cff;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text);
+    font: 13px/1.4 system-ui, "Segoe UI", sans-serif; }
+  body { display: flex; flex-direction: column; }
+
+  #bar { background: var(--bar); border-bottom: 1px solid var(--border);
+    padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; flex: none; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  label.field { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+  input[type=text] { background: #11151a; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 5px 8px; font: inherit; width: 170px; }
+  input[type=text]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  button { background: #2b3440; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 5px 10px; font: inherit; cursor: pointer; }
+  button:hover { background: #374252; }
+  #urlPreview { color: var(--muted); font-family: Consolas, monospace; font-size: 12px; }
+
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+    border-radius: 999px; border: 1px solid var(--border); background: transparent;
+    color: var(--muted); cursor: pointer; user-select: none; }
+  .chip .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); opacity: .5; }
+  .chip.on { color: var(--text); background: #2b3440; }
+  .chip.on .dot { opacity: 1; background: var(--c, var(--green)); box-shadow: 0 0 6px var(--c, var(--green)); }
+
+  /* ---------- 2x2 grid ---------- */
+  #work { flex: 1; min-height: 0; display: grid; padding: 6px; position: relative; }
+  .panel { display: flex; flex-direction: column; min-width: 0; min-height: 0;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .panel.hidden, .split.hidden { display: none; }
+  .phead { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px;
+    background: #1a2027; border-bottom: 1px solid var(--border); border-top: 3px solid var(--c, var(--border)); flex: none; }
+  .phead .title { font-weight: 600; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .phead button { padding: 1px 7px; font-size: 12px; line-height: 1.5; }
+  .phead button.muted { background: #5a2a2d; border-color: #8a3a3f; }
+  .pbody { position: relative; flex: 1; min-height: 0; background: #000; }
+  iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+
+  .split { position: relative; z-index: 5; }
+  .split.v { cursor: col-resize; }
+  .split.h { cursor: row-resize; }
+  .split::after { content: ""; position: absolute; border-radius: 3px; background: var(--border); transition: background .15s; }
+  .split.v::after { left: 3px; right: 3px; top: 50%; height: 48px; transform: translateY(-50%); }
+  .split.h::after { top: 3px; bottom: 3px; left: 50%; width: 48px; transform: translateX(-50%); }
+  .split:hover::after, .split.drag::after { background: var(--accent); }
+  #work.dragging iframe { pointer-events: none; }
+  #work.dragging { user-select: none; }
+  #noneMsg { grid-area: 1 / 1 / -1 / -1; margin: auto; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<div id="bar">
+  <div class="row">
+    <label class="field">Host:port <input type="text" id="host" value="localhost:8080" spellcheck="false"></label>
+    <label class="field">Event <input type="text" id="event" value="dg_test2" spellcheck="false"></label>
+    <button id="apply" title="Reload all visible displays with these settings">Apply / reload all</button>
+    <span id="urlPreview"></span>
+  </div>
+  <div class="row" id="toggles"></div>
+  <div class="row">
+    <button id="showAll">Show all</button>
+    <button id="hideAll">Hide all</button>
+    <button id="muteAll">Mute all</button>
+    <button id="unmuteAll">Unmute all</button>
+    <button id="equal" title="Reset the dividers to the middle">Reset dividers</button>
+    <span style="color:var(--muted)">Visible displays fill a 2×2 grid (3 visible = 1 on top, 2 below). Drag the bars between them to resize. 🔊/🔇 mutes (reloads that display with mute=true/false).</span>
+  </div>
+</div>
+
+<div id="work"></div>
+
+<script>
+/* Query strings are the exact ones from your links; only `mute` and `name` are managed here. */
+const COMMON = 'scoringBarLocation=bottom&allianceOrientation=standard&muteRandomizationResults=false&inspectionGroupDivision=false';
+const TAIL   = 'dualDivisionRankingStyle=sideBySide&rankingsFontSize=larger&showMeetRankings=false&rankingsAllTeams=true';
+const PANELS = [
+  { id: 'pit',      title: 'Pit',      color: 'var(--accent)', name: 'Pit-test dashboard',
+    q: `type=pit&bindToField=all&${COMMON}&fieldStyleTimer=true&overlay=false&overlayColor=%2300FF00&allianceSelectionStyle=classic&awardsStyle=overlay&${TAIL}` },
+  { id: 'audience', title: 'Audience', color: '#d946ef',       name: 'Audience-test dashboard',
+    q: `type=audience&bindToField=all&${COMMON}&fieldStyleTimer=false&overlay=true&overlayColor=%23ff00ff&allianceSelectionStyle=hybrid&awardsStyle=overlay&${TAIL}` },
+  { id: 'field1',   title: 'Field 1',  color: 'var(--green)',  name: 'Field 1-test dashboard',
+    q: `type=field&bindToField=1&${COMMON}&fieldStyleTimer=true&overlay=false&overlayColor=%2300FF00&allianceSelectionStyle=classic&awardsStyle=overlay&${TAIL}` },
+  { id: 'field2',   title: 'Field 2',  color: '#f5a524',       name: 'Field 2-test dashboard',
+    q: `type=field&bindToField=2&${COMMON}&fieldStyleTimer=true&overlay=false&overlayColor=%2300FF00&allianceSelectionStyle=classic&awardsStyle=overlay&${TAIL}` },
+];
+
+const KEY = 'ftcLiveDisplays.v1';
+const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
+const state = {
+  host: saved.host || 'localhost:8080',
+  event: saved.event || 'dg_test2',
+  visible: saved.visible || {},
+  muted: saved.muted || {},
+  cf: saved.cf || 0.5,   // column split fraction
+  rf: saved.rf || 0.5,   // row split fraction
+};
+PANELS.forEach(p => { if (!(p.id in state.visible)) state.visible[p.id] = true; });
+const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+
+const $ = s => document.querySelector(s);
+const work = $('#work');
+const hostEl = $('#host'), eventEl = $('#event');
+hostEl.value = state.host; eventEl.value = state.event;
+
+function baseUrl() {
+  let h = hostEl.value.trim().replace(/\/+$/, '');
+  if (!/^https?:\/\//i.test(h)) h = 'http://' + h;
+  return `${h}/event/${encodeURIComponent(eventEl.value.trim())}`;
+}
+const urlFor = p =>
+  `${baseUrl()}/display/?${p.q}&mute=${!!state.muted[p.id]}&name=${encodeURIComponent(p.name).replace(/%20/g, '+')}`;
+
+/* ---------- build DOM once ---------- */
+const els = {};
+PANELS.forEach(p => {
+  const panel = document.createElement('section');
+  panel.className = 'panel';
+  panel.style.setProperty('--c', p.color);
+  panel.innerHTML = `
+    <div class="phead">
+      <span class="title">${p.title}</span>
+      <button data-a="mute" title="Mute / unmute (reloads this display)">🔊</button>
+      <button data-a="reload" title="Reload">↻</button>
+      <button data-a="open" title="Open in new tab">↗</button>
+      <button data-a="max" title="Maximize / restore">⤢</button>
+      <button data-a="close" title="Hide">✕</button>
+    </div>
+    <div class="pbody"></div>`;
+  work.appendChild(panel);
+  els[p.id] = { panel, body: panel.querySelector('.pbody'), muteBtn: panel.querySelector('[data-a=mute]'),
+                iframe: null, loadedUrl: null };
+  panel.querySelector('.phead').addEventListener('click', e => {
+    const a = e.target.dataset.a; if (!a) return;
+    if (a === 'reload') load(p, true);
+    if (a === 'open') window.open(urlFor(p), '_blank');
+    if (a === 'close') setVisible(p.id, false);
+    if (a === 'max') toggleMax(p.id);
+    if (a === 'mute') setMuted(p.id, !state.muted[p.id]);
+  });
+});
+
+const splitV = document.createElement('div'); splitV.className = 'split v';
+const splitH = document.createElement('div'); splitH.className = 'split h';
+work.append(splitV, splitH);
+splitV.addEventListener('pointerdown', e => startDrag(e, splitV, true));
+splitH.addEventListener('pointerdown', e => startDrag(e, splitH, false));
+[splitV, splitH].forEach(s => s.addEventListener('dblclick', resetDividers));
+
+const msg = document.createElement('div');
+msg.id = 'noneMsg'; msg.textContent = 'All displays hidden — use the toggles above.';
+work.appendChild(msg);
+
+/* ---------- toggles ---------- */
+PANELS.forEach(p => {
+  const c = document.createElement('span');
+  c.className = 'chip'; c.id = 'chip-' + p.id;
+  c.style.setProperty('--c', p.color);
+  c.innerHTML = `<span class="dot"></span>${p.title}`;
+  c.onclick = () => setVisible(p.id, !state.visible[p.id]);
+  $('#toggles').appendChild(c);
+});
+
+/* ---------- loading ---------- */
+function load(p, force) {
+  const e = els[p.id], url = urlFor(p);
+  if (!force && e.loadedUrl === url) return;
+  e.body.innerHTML = '';
+  const f = document.createElement('iframe');
+  f.allow = 'autoplay; fullscreen';
+  f.title = p.title; f.src = url;
+  e.body.appendChild(f);
+  e.iframe = f; e.loadedUrl = url;
+}
+
+/* ---------- layout ---------- */
+let maxId = null;
+const visibleList = () => PANELS.filter(p => maxId ? p.id === maxId : state.visible[p.id]);
+
+function render() {
+  const vis = visibleList(), n = vis.length;
+  const GAP = '10px';
+  // Track layout: [col][gap][col] x [row][gap][row]; collapse unused tracks.
+  const twoCols = n >= 2, twoRows = n >= 3;
+  work.style.gridTemplateColumns = twoCols
+    ? `minmax(0,${state.cf}fr) ${GAP} minmax(0,${1 - state.cf}fr)` : 'minmax(0,1fr)';
+  work.style.gridTemplateRows = twoRows
+    ? `minmax(0,${state.rf}fr) ${GAP} minmax(0,${1 - state.rf}fr)` : 'minmax(0,1fr)';
+
+  PANELS.forEach(p => {
+    const e = els[p.id], i = vis.indexOf(p), on = i >= 0;
+    e.panel.classList.toggle('hidden', !on);
+    if (on) {
+      let col, row;
+      if (n === 1) { col = '1'; row = '1'; }
+      else if (n === 2) { col = i === 0 ? '1' : '3'; row = '1'; }
+      else {
+        if (n === 3) {                           // first on top (full width), other two side by side below
+          col = i === 0 ? '1 / 4' : (i === 1 ? '1' : '3');
+          row = i === 0 ? '1' : '3';
+        } else {
+          col = i % 2 === 0 ? '1' : '3';
+          row = i < 2 ? '1' : '3';
+        }
+      }
+      e.panel.style.gridColumn = col; e.panel.style.gridRow = row;
+      load(p);
+    }
+    $('#chip-' + p.id).classList.toggle('on', !!state.visible[p.id]);
+    e.muteBtn.textContent = state.muted[p.id] ? '🔇' : '🔊';
+    e.muteBtn.classList.toggle('muted', !!state.muted[p.id]);
+    e.muteBtn.title = state.muted[p.id] ? 'Unmute (reloads this display)' : 'Mute (reloads this display)';
+  });
+
+  splitV.classList.toggle('hidden', !twoCols);
+  splitH.classList.toggle('hidden', !twoRows);
+  splitV.style.gridColumn = '2'; splitV.style.gridRow = '1 / -1';
+  splitH.style.gridRow = '2';    splitH.style.gridColumn = '1 / -1';
+  // With 3 panels the vertical bar only separates the bottom row.
+  if (n === 3) splitV.style.gridRow = '3';
+
+  msg.style.display = n ? 'none' : '';
+  $('#urlPreview').textContent = baseUrl() + '/display/…';
+  save();
+}
+
+function setVisible(id, v) { state.visible[id] = v; if (maxId && v) maxId = null; render(); }
+function toggleMax(id) { maxId = maxId === id ? null : id; render(); }
+function resetDividers() { state.cf = 0.5; state.rf = 0.5; render(); }
+function setMuted(id, m) {
+  state.muted[id] = m;
+  const p = PANELS.find(x => x.id === id);
+  if (els[p.id].iframe) load(p, true);   // mute is a URL option, so reload with the new value
+  render();
+}
+
+/* ---------- drag ---------- */
+function startDrag(ev, handle, isCol) {
+  ev.preventDefault();
+  const r = work.getBoundingClientRect();
+  const pad = 6, gap = 10;
+  const total = (isCol ? r.width : r.height) - pad * 2 - gap;
+  const startPos = isCol ? ev.clientX : ev.clientY;
+  const startFrac = isCol ? state.cf : state.rf;
+  handle.setPointerCapture(ev.pointerId);
+  handle.classList.add('drag'); work.classList.add('dragging');
+  document.body.style.cursor = isCol ? 'col-resize' : 'row-resize';
+  const MIN = 90 / total;
+  const move = e => {
+    const d = ((isCol ? e.clientX : e.clientY) - startPos) / total;
+    const f = Math.max(MIN, Math.min(1 - MIN, startFrac + d));
+    if (isCol) state.cf = f; else state.rf = f;
+    if (isCol) work.style.gridTemplateColumns = `minmax(0,${f}fr) ${gap}px minmax(0,${1 - f}fr)`;
+    else       work.style.gridTemplateRows    = `minmax(0,${f}fr) ${gap}px minmax(0,${1 - f}fr)`;
+  };
+  const up = () => {
+    handle.removeEventListener('pointermove', move);
+    handle.removeEventListener('pointerup', up);
+    handle.removeEventListener('pointercancel', up);
+    handle.classList.remove('drag'); work.classList.remove('dragging');
+    document.body.style.cursor = '';
+    save();
+  };
+  handle.addEventListener('pointermove', move);
+  handle.addEventListener('pointerup', up);
+  handle.addEventListener('pointercancel', up);
+}
+
+/* ---------- top bar ---------- */
+function applySettings() {
+  state.host = hostEl.value.trim(); state.event = eventEl.value.trim();
+  PANELS.forEach(p => { els[p.id].loadedUrl = null; });
+  render();
+}
+$('#apply').onclick = applySettings;
+[hostEl, eventEl].forEach(el => {
+  el.addEventListener('keydown', e => { if (e.key === 'Enter') applySettings(); });
+  el.addEventListener('input', () => { $('#urlPreview').textContent = baseUrl() + '/display/…'; });
+});
+$('#showAll').onclick = () => { PANELS.forEach(p => state.visible[p.id] = true); maxId = null; render(); };
+$('#hideAll').onclick = () => { PANELS.forEach(p => state.visible[p.id] = false); maxId = null; render(); };
+$('#muteAll').onclick = () => { PANELS.forEach(p => state.muted[p.id] = true); PANELS.forEach(p => { els[p.id].loadedUrl = null; }); render(); };
+$('#unmuteAll').onclick = () => { PANELS.forEach(p => state.muted[p.id] = false); PANELS.forEach(p => { els[p.id].loadedUrl = null; }); render(); };
+$('#equal').onclick = resetDividers;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && maxId) { maxId = null; render(); } });
+
+render();
+</script>
+</body>
+</html>

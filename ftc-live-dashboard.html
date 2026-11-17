@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FTC Live – Test Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #14171c; --bar: #1d2229; --panel: #232a33; --border: #323b47;
+    --text: #e6e9ee; --muted: #8b95a3; --red: #e5484d; --blue: #3b82f6;
+    --green: #30a46c; --amber: #f5a524; --accent: #7c8cff;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text);
+    font: 13px/1.4 system-ui, "Segoe UI", sans-serif; }
+  body { display: flex; flex-direction: column; }
+
+  /* ---------- top bar ---------- */
+  #bar { background: var(--bar); border-bottom: 1px solid var(--border);
+    padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; flex: none; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  label.field { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+  input[type=text] { background: #11151a; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 5px 8px; font: inherit; width: 170px; }
+  input[type=text]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  button { background: #2b3440; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 5px 10px; font: inherit; cursor: pointer; }
+  button:hover { background: #374252; }
+  .sep { width: 1px; align-self: stretch; background: var(--border); }
+  #displaysLink { margin-left: auto; color: #fff; background: #2b3440; border: 1px solid var(--border);
+    border-radius: 6px; padding: 5px 10px; text-decoration: none; }
+  #displaysLink:hover { background: #374252; }
+  #urlPreview { color: var(--muted); font-family: Consolas, monospace; font-size: 12px; }
+
+  .group { display: flex; align-items: center; gap: 6px; padding: 3px 8px 3px 10px;
+    border: 1px solid var(--border); border-radius: 8px; background: #181d23; }
+  .group > .gname { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin-right: 2px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+    border-radius: 999px; border: 1px solid var(--border); background: transparent;
+    color: var(--muted); cursor: pointer; user-select: none; }
+  .chip .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); opacity: .5; }
+  .chip.on { color: var(--text); background: #2b3440; }
+  .chip.on .dot { opacity: 1; background: var(--c, var(--green)); box-shadow: 0 0 6px var(--c, var(--green)); }
+
+  /* ---------- workspace ---------- */
+  #work { flex: 1; min-height: 0; display: flex; flex-direction: row; padding: 6px; }
+  #work.col { flex-direction: column; }
+  .panel { display: flex; flex-direction: column; min-width: 0; min-height: 0;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+    flex: 1 1 0; }
+  .panel.hidden, .split.hidden { display: none; }
+  .phead { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px;
+    background: #1a2027; border-bottom: 1px solid var(--border); border-top: 3px solid var(--c, var(--border)); flex: none; }
+  .phead .title { font-weight: 600; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .phead button { padding: 1px 7px; font-size: 12px; line-height: 1.5; }
+  .pbody { position: relative; flex: 1; min-height: 0; background: #fff; }
+  iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
+  .empty { position: absolute; inset: 0; display: grid; place-items: center; color: #777; background: #f4f4f4; }
+
+  .split { flex: none; background: transparent; position: relative; z-index: 5; }
+  #work:not(.col) .split { width: 10px; cursor: col-resize; }
+  #work.col .split { height: 10px; cursor: row-resize; }
+  .split::after { content: ""; position: absolute; border-radius: 3px; background: var(--border); transition: background .15s; }
+  #work:not(.col) .split::after { left: 3px; right: 3px; top: 50%; height: 48px; transform: translateY(-50%); }
+  #work.col .split::after { top: 3px; bottom: 3px; left: 50%; width: 48px; transform: translateX(-50%); }
+  .split:hover::after, .split.drag::after { background: var(--accent); }
+  /* while dragging, stop iframes from swallowing mouse events */
+  #work.dragging iframe { pointer-events: none; }
+  #work.dragging { user-select: none; }
+
+  #noneMsg { margin: auto; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<div id="bar">
+  <div class="row">
+    <label class="field">Host:port <input type="text" id="host" value="localhost:8080" spellcheck="false"></label>
+    <label class="field">Event <input type="text" id="event" value="dg_test2" spellcheck="false"></label>
+    <button id="apply" title="Reload all visible pages with these settings">Apply / reload all</button>
+    <span id="urlPreview"></span>
+    <a href="ftc-live-displays.html" target="_blank" id="displaysLink" title="Open the display dashboard (Pit / Audience / Field 1 / Field 2)">Display dashboard ↗</a>
+  </div>
+  <div class="row" id="toggles"></div>
+  <div class="row">
+    <button id="showAll">Show all</button>
+    <button id="hideAll">Hide all</button>
+    <button id="orient" title="Switch between side-by-side and stacked">Layout: side-by-side</button>
+    <button id="equal" title="Make all visible panels the same size">Equalize sizes</button>
+    <span style="color:var(--muted)">Drag the bars between panels to resize. ⤢ maximizes one panel; ↻ reloads it; ↗ opens it in a tab.</span>
+  </div>
+</div>
+
+<div id="work"></div>
+
+<script>
+const PANELS = [
+  { id: 'inspect',  group: 'Inspection',      title: 'Robot Inspection',       path: '/inspect/robot/' },
+  { id: 'redscore', group: 'Official Scorer', title: 'Red Alliance Wall Scorer',  path: '/scoring/field/all/red/scoring/',  color: 'var(--red)' },
+  { id: 'bluescore',group: 'Official Scorer', title: 'Blue Alliance Wall Scorer', path: '/scoring/field/all/blue/scoring/', color: 'var(--blue)' },
+  { id: 'redref',   group: 'Referee',         title: 'Red Alliance Wall Referee',  path: '/scoring/field/all/red/penalty',  color: 'var(--red)' },
+  { id: 'blueref',  group: 'Referee',         title: 'Blue Alliance Wall Referee', path: '/scoring/field/all/blue/penalty', color: 'var(--blue)' },
+  { id: 'headref',  group: 'Referee',         title: 'Head Referee',            path: '/hr/field/all/' },
+  { id: 'fta',      group: 'FTA/CSA Tools',   title: 'FTA Notepad',             path: '/fta/' },
+];
+
+const KEY = 'ftcLiveDash.v1';
+const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
+const state = {
+  host: saved.host || 'localhost:8080',
+  event: saved.event || 'dg_test2',
+  col: !!saved.col,
+  visible: saved.visible || {},
+  weight: saved.weight || {},
+};
+PANELS.forEach(p => { if (!(p.id in state.visible)) state.visible[p.id] = true; });
+const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+
+const $ = s => document.querySelector(s);
+const work = $('#work');
+const hostEl = $('#host'), eventEl = $('#event');
+hostEl.value = state.host; eventEl.value = state.event;
+
+function baseUrl() {
+  let h = hostEl.value.trim().replace(/\/+$/, '');
+  if (!/^https?:\/\//i.test(h)) h = 'http://' + h;
+  return `${h}/event/${encodeURIComponent(eventEl.value.trim())}`;
+}
+const urlFor = p => baseUrl() + p.path;
+
+/* ---------- build DOM once (iframes never get moved => no needless reloads) ---------- */
+const els = {};
+PANELS.forEach((p, i) => {
+  const panel = document.createElement('section');
+  panel.className = 'panel';
+  if (p.color) panel.style.setProperty('--c', p.color);
+  panel.innerHTML = `
+    <div class="phead">
+      <span class="title">${p.title}</span>
+      <button data-a="reload" title="Reload">↻</button>
+      <button data-a="open" title="Open in new tab">↗</button>
+      <button data-a="max" title="Maximize / restore">⤢</button>
+      <button data-a="close" title="Hide">✕</button>
+    </div>
+    <div class="pbody"><div class="empty">Not loaded yet</div></div>`;
+  work.appendChild(panel);
+
+  const split = document.createElement('div');
+  split.className = 'split';
+  work.appendChild(split);
+
+  els[p.id] = { panel, split, body: panel.querySelector('.pbody'), iframe: null, loadedUrl: null };
+
+  panel.querySelector('.phead').addEventListener('click', e => {
+    const a = e.target.dataset.a; if (!a) return;
+    if (a === 'reload') load(p, true);
+    if (a === 'open') window.open(urlFor(p), '_blank');
+    if (a === 'close') setVisible(p.id, false);
+    if (a === 'max') toggleMax(p.id);
+  });
+  split.addEventListener('pointerdown', e => startDrag(e, i));
+  split.addEventListener('dblclick', () => equalize());
+});
+
+const msg = document.createElement('div');
+msg.id = 'noneMsg'; msg.textContent = 'All panels hidden — use the toggles above.';
+work.appendChild(msg);
+
+/* ---------- toggles ---------- */
+const togglesEl = $('#toggles');
+const groups = [...new Set(PANELS.map(p => p.group))];
+groups.forEach(g => {
+  const box = document.createElement('div'); box.className = 'group';
+  box.innerHTML = `<span class="gname">${g}</span>`;
+  PANELS.filter(p => p.group === g).forEach(p => {
+    const c = document.createElement('span');
+    c.className = 'chip'; c.id = 'chip-' + p.id;
+    if (p.color) c.style.setProperty('--c', p.color);
+    c.innerHTML = `<span class="dot"></span>${p.title.replace(' Alliance', '')}`;
+    c.onclick = () => setVisible(p.id, !state.visible[p.id]);
+    box.appendChild(c);
+  });
+  togglesEl.appendChild(box);
+});
+
+/* ---------- loading ---------- */
+function load(p, force) {
+  const e = els[p.id], url = urlFor(p);
+  if (!force && e.loadedUrl === url) return;
+  e.body.innerHTML = '';
+  const f = document.createElement('iframe');
+  f.src = url; f.title = p.title;
+  e.body.appendChild(f);
+  e.iframe = f; e.loadedUrl = url;
+}
+
+/* ---------- visibility / layout ---------- */
+let maxId = null;
+function visibleList() {
+  return PANELS.filter(p => maxId ? p.id === maxId : state.visible[p.id]);
+}
+function render() {
+  work.classList.toggle('col', state.col);
+  $('#orient').textContent = 'Layout: ' + (state.col ? 'stacked' : 'side-by-side');
+  const vis = visibleList();
+  PANELS.forEach(p => {
+    const e = els[p.id], on = vis.includes(p);
+    e.panel.classList.toggle('hidden', !on);
+    const isLast = vis[vis.length - 1] === p;
+    e.split.classList.toggle('hidden', !on || isLast);
+    e.panel.style.flexGrow = state.weight[p.id] || 1;
+    $('#chip-' + p.id).classList.toggle('on', !!state.visible[p.id]);
+    if (on) load(p);
+  });
+  msg.style.display = vis.length ? 'none' : '';
+  $('#urlPreview').textContent = baseUrl() + '/…';
+  save();
+}
+function setVisible(id, v) { state.visible[id] = v; if (maxId && v) maxId = null; render(); }
+function toggleMax(id) { maxId = maxId === id ? null : id; render(); }
+function equalize() { PANELS.forEach(p => delete state.weight[p.id]); render(); }
+
+/* ---------- drag-to-resize ---------- */
+function startDrag(ev, i) {
+  ev.preventDefault();
+  const vis = visibleList();
+  const a = vis.indexOf(PANELS[i]);
+  if (a < 0 || a >= vis.length - 1) return;
+  const A = els[vis[a].id], B = els[vis[a + 1].id];
+  const horiz = !state.col;
+  const size = el => horiz ? el.getBoundingClientRect().width : el.getBoundingClientRect().height;
+  const sA = size(A.panel), sB = size(B.panel), total = sA + sB, MIN = 90;
+  const pos = e => horiz ? e.clientX : e.clientY;
+  const start = pos(ev);
+  // Convert every visible panel's weight to its current pixel size so ratios stay stable.
+  vis.forEach(p => { state.weight[p.id] = size(els[p.id].panel); });
+  const sp = els[PANELS[i].id].split;
+  sp.setPointerCapture(ev.pointerId);
+  sp.classList.add('drag'); work.classList.add('dragging');
+  document.body.style.cursor = horiz ? 'col-resize' : 'row-resize';
+
+  const move = e => {
+    const d = Math.max(MIN - sA, Math.min(sB - MIN, pos(e) - start));
+    state.weight[vis[a].id] = sA + d;
+    state.weight[vis[a + 1].id] = total - sA - d + sA; // = sB - d
+    state.weight[vis[a + 1].id] = sB - d;
+    A.panel.style.flexGrow = state.weight[vis[a].id];
+    B.panel.style.flexGrow = state.weight[vis[a + 1].id];
+  };
+  const up = () => {
+    sp.removeEventListener('pointermove', move);
+    sp.removeEventListener('pointerup', up);
+    sp.removeEventListener('pointercancel', up);
+    sp.classList.remove('drag'); work.classList.remove('dragging');
+    document.body.style.cursor = '';
+    save();
+  };
+  sp.addEventListener('pointermove', move);
+  sp.addEventListener('pointerup', up);
+  sp.addEventListener('pointercancel', up);
+}
+
+/* ---------- top bar controls ---------- */
+function applySettings() {
+  state.host = hostEl.value.trim(); state.event = eventEl.value.trim();
+  PANELS.forEach(p => {            // reload anything already loaded
+    if (els[p.id].iframe) { els[p.id].loadedUrl = null; }
+  });
+  render();
+}
+$('#apply').onclick = applySettings;
+[hostEl, eventEl].forEach(el => {
+  el.addEventListener('keydown', e => { if (e.key === 'Enter') applySettings(); });
+  el.addEventListener('input', () => { $('#urlPreview').textContent = baseUrl() + '/…'; });
+});
+$('#showAll').onclick = () => { PANELS.forEach(p => state.visible[p.id] = true); maxId = null; render(); };
+$('#hideAll').onclick = () => { PANELS.forEach(p => state.visible[p.id] = false); maxId = null; render(); };
+$('#orient').onclick = () => { state.col = !state.col; render(); };
+$('#equal').onclick = equalize;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && maxId) { maxId = null; render(); } });
+
+render();
+</script>
+</body>
+</html>
